@@ -375,10 +375,11 @@
       let isPropPlaying = false;
       let unlockedCount = 0;
 
-      // 1-finger drag to move + 2-finger pinch to scale on the dedicated wrapper entity
+      // 1-finger drag to move + 2-finger pinch to scale + 2-finger twist to rotate 360° on the dedicated wrapper entity
       AFRAME.registerComponent('touch-transform', {
         schema: {
           dragSpeed: { type: 'number', default: 0.0022 },
+          rotateSpeed: { type: 'number', default: 1.4 },
           minScale: { type: 'number', default: 0.4 },
           maxScale: { type: 'number', default: 2.5 },
           maxOffsetXY: { type: 'number', default: 1.2 },
@@ -392,10 +393,12 @@
           this.prevTouch = { x: 0, y: 0 };
           this.initialPinchDist = 0;
           this.initialScale = this.el.object3D.scale.x || 1;
+          this.prevTouchAngle = 0;
 
           // Store starting base transforms on #touch-rig so reset works cleanly
           this.basePos = this.el.object3D.position.clone();
           this.baseScale = this.el.object3D.scale.clone();
+          this.baseRot = this.el.object3D.rotation.clone();
 
           this.onTouchStart = this.onTouchStart.bind(this);
           this.onTouchMove = this.onTouchMove.bind(this);
@@ -430,6 +433,12 @@
           return Math.hypot(dx, dy);
         },
 
+        getTouchAngle: function (t1, t2) {
+          const dx = t2.clientX - t1.clientX;
+          const dy = t2.clientY - t1.clientY;
+          return Math.atan2(dy, dx);
+        },
+
         isTargetActive: function () {
           if (!this.targetEntity) return true;
           return Boolean(this.targetEntity.object3D.visible);
@@ -452,6 +461,7 @@
             this.isPinching = true;
             this.initialPinchDist = this.getPinchDistance(e.touches[0], e.touches[1]);
             this.initialScale = this.el.object3D.scale.x;
+            this.prevTouchAngle = this.getTouchAngle(e.touches[0], e.touches[1]);
           }
         },
 
@@ -462,6 +472,7 @@
           e.preventDefault();
 
           if (this.isPinching && e.touches.length >= 2) {
+            // 2-finger pinch to scale
             const currentDist = this.getPinchDistance(e.touches[0], e.touches[1]);
             if (this.initialPinchDist > 0) {
               const ratio = currentDist / this.initialPinchDist;
@@ -472,6 +483,16 @@
               );
               this.el.object3D.scale.set(nextScale, nextScale, nextScale);
             }
+
+            // 2-finger twist for 360-degree rotation
+            const currentAngle = this.getTouchAngle(e.touches[0], e.touches[1]);
+            let angleDelta = currentAngle - this.prevTouchAngle;
+            if (angleDelta > Math.PI) angleDelta -= Math.PI * 2;
+            if (angleDelta < -Math.PI) angleDelta += Math.PI * 2;
+            this.prevTouchAngle = currentAngle;
+
+            // Spin around Z (turntable axis after 90° X model rotation); swap to .y if needed
+            this.el.object3D.rotation.z -= angleDelta * this.data.rotateSpeed;
           } else if (this.isDragging && e.touches.length === 1) {
             const touch = e.touches[0];
             const dx = touch.clientX - this.prevTouch.x;
@@ -500,7 +521,7 @@
             this.isDragging = false;
             this.isPinching = false;
           } else if (e.touches.length === 1 && this.isPinching) {
-            // Smoothly transition from 2-finger pinch back to 1-finger drag
+            // Smoothly transition from 2-finger gesture back to 1-finger drag
             this.isPinching = false;
             this.isDragging = true;
             this.prevTouch.x = e.touches[0].clientX;
@@ -511,6 +532,7 @@
         resetTransform: function () {
           this.el.object3D.position.copy(this.basePos);
           this.el.object3D.scale.copy(this.baseScale);
+          this.el.object3D.rotation.copy(this.baseRot);
         },
 
         remove: function () {
@@ -903,7 +925,7 @@
       <a-entity mindar-image-target="targetIndex: 0">
         <a-entity 
           id="touch-rig"
-          touch-transform="dragSpeed: 0.0022; minScale: 0.4; maxScale: 2.5; maxOffsetXY: 1.2; resetOnLost: false">
+          touch-transform="dragSpeed: 0.0022; rotateSpeed: 1.4; minScale: 0.4; maxScale: 2.5; maxOffsetXY: 1.2; resetOnLost: false">
           <a-gltf-model 
             id="room-model"
             src="./room-1-livingroom.glb" 
