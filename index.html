@@ -375,6 +375,154 @@
       let isPropPlaying = false;
       let unlockedCount = 0;
 
+      // 1-finger drag to move + 2-finger pinch to scale on the target wrapper
+      AFRAME.registerComponent('touch-transform', {
+        schema: {
+          dragSpeed: { type: 'number', default: 0.0022 },
+          minScale: { type: 'number', default: 0.08 },
+          maxScale: { type: 'number', default: 0.55 },
+          maxOffsetXY: { type: 'number', default: 1.2 },
+          resetOnLost: { type: 'boolean', default: false }
+        },
+
+        init: function () {
+          this.targetEntity = this.el.closest('[mindar-image-target]') || this.el.parentElement;
+          this.isDragging = false;
+          this.isPinching = false;
+          this.prevTouch = { x: 0, y: 0 };
+          this.initialPinchDist = 0;
+          this.initialScale = this.el.object3D.scale.x || 0.2;
+
+          // Store starting base transforms so reset works cleanly
+          this.basePos = this.el.object3D.position.clone();
+          this.baseScale = this.el.object3D.scale.clone();
+
+          this.onTouchStart = this.onTouchStart.bind(this);
+          this.onTouchMove = this.onTouchMove.bind(this);
+          this.onTouchEnd = this.onTouchEnd.bind(this);
+
+          const sceneEl = this.el.sceneEl;
+          const attachListeners = () => {
+            const canvas = sceneEl.canvas;
+            if (!canvas) return;
+            canvas.addEventListener('touchstart', this.onTouchStart, { passive: false });
+            canvas.addEventListener('touchmove', this.onTouchMove, { passive: false });
+            canvas.addEventListener('touchend', this.onTouchEnd, { passive: false });
+            canvas.addEventListener('touchcancel', this.onTouchEnd, { passive: false });
+          };
+
+          if (sceneEl.hasLoaded) {
+            attachListeners();
+          } else {
+            sceneEl.addEventListener('loaded', attachListeners);
+          }
+
+          if (this.targetEntity && this.data.resetOnLost) {
+            this.targetEntity.addEventListener('targetLost', () => {
+              this.resetTransform();
+            });
+          }
+        },
+
+        getPinchDistance: function (t1, t2) {
+          const dx = t1.clientX - t2.clientX;
+          const dy = t1.clientY - t2.clientY;
+          return Math.hypot(dx, dy);
+        },
+
+        isTargetActive: function () {
+          if (!this.targetEntity) return true;
+          return Boolean(this.targetEntity.object3D.visible);
+        },
+
+        onTouchStart: function (e) {
+          // Ignore touches starting on UI buttons/overlays
+          if (e.target && e.target.closest('button, #door-overlay, #victory-overlay')) {
+            return;
+          }
+          if (!this.isTargetActive()) return;
+
+          if (e.touches.length === 1) {
+            this.isDragging = true;
+            this.isPinching = false;
+            this.prevTouch.x = e.touches[0].clientX;
+            this.prevTouch.y = e.touches[0].clientY;
+          } else if (e.touches.length >= 2) {
+            this.isDragging = false;
+            this.isPinching = true;
+            this.initialPinchDist = this.getPinchDistance(e.touches[0], e.touches[1]);
+            this.initialScale = this.el.object3D.scale.x;
+          }
+        },
+
+        onTouchMove: function (e) {
+          if (!this.isTargetActive()) return;
+          if (!this.isDragging && !this.isPinching) return;
+
+          e.preventDefault();
+
+          if (this.isPinching && e.touches.length >= 2) {
+            const currentDist = this.getPinchDistance(e.touches[0], e.touches[1]);
+            if (this.initialPinchDist > 0) {
+              const ratio = currentDist / this.initialPinchDist;
+              const nextScale = THREE.MathUtils.clamp(
+                this.initialScale * ratio,
+                this.data.minScale,
+                this.data.maxScale
+              );
+              this.el.object3D.scale.set(nextScale, nextScale, nextScale);
+            }
+          } else if (this.isDragging && e.touches.length === 1) {
+            const touch = e.touches[0];
+            const dx = touch.clientX - this.prevTouch.x;
+            const dy = touch.clientY - this.prevTouch.y;
+
+            this.prevTouch.x = touch.clientX;
+            this.prevTouch.y = touch.clientY;
+
+            // Screen X maps to local X; screen Y maps to inverted local Y
+            const pos = this.el.object3D.position;
+            pos.x = THREE.MathUtils.clamp(
+              pos.x + dx * this.data.dragSpeed,
+              -this.data.maxOffsetXY,
+              this.data.maxOffsetXY
+            );
+            pos.y = THREE.MathUtils.clamp(
+              pos.y - dy * this.data.dragSpeed,
+              -this.data.maxOffsetXY,
+              this.data.maxOffsetXY
+            );
+          }
+        },
+
+        onTouchEnd: function (e) {
+          if (e.touches.length === 0) {
+            this.isDragging = false;
+            this.isPinching = false;
+          } else if (e.touches.length === 1 && this.isPinching) {
+            // Smoothly transition from 2-finger pinch back to 1-finger drag
+            this.isPinching = false;
+            this.isDragging = true;
+            this.prevTouch.x = e.touches[0].clientX;
+            this.prevTouch.y = e.touches[0].clientY;
+          }
+        },
+
+        resetTransform: function () {
+          this.el.object3D.position.copy(this.basePos);
+          this.el.object3D.scale.copy(this.baseScale);
+        },
+
+        remove: function () {
+          const canvas = this.el.sceneEl && this.el.sceneEl.canvas;
+          if (!canvas) return;
+          canvas.removeEventListener('touchstart', this.onTouchStart);
+          canvas.removeEventListener('touchmove', this.onTouchMove);
+          canvas.removeEventListener('touchend', this.onTouchEnd);
+          canvas.removeEventListener('touchcancel', this.onTouchEnd);
+        }
+      });
+
       function playButtonNote(key) {
         const freq = NOTE_FREQS[key] || 392.00;
         if (!audioCtx) {
@@ -617,6 +765,9 @@
         if (roomEntity && roomEntity.components['room-controller']) {
           roomEntity.components['room-controller'].resetRoom();
         }
+        if (roomEntity && roomEntity.components['touch-transform']) {
+          roomEntity.components['touch-transform'].resetTransform();
+        }
       }
 
       function openDoors() {
@@ -754,7 +905,8 @@
           position="0 0 0" 
           scale="0.2 0.2 0.2" 
           rotation="90 0 0"
-          room-controller>
+          room-controller
+          touch-transform="dragSpeed: 0.0022; minScale: 0.08; maxScale: 0.55; maxOffsetXY: 1.2; resetOnLost: false">
         </a-gltf-model>
       </a-entity>
     </a-scene>
