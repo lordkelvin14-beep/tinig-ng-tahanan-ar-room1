@@ -375,12 +375,12 @@
       let isPropPlaying = false;
       let unlockedCount = 0;
 
-      // 1-finger drag to move + 2-finger pinch to scale on the target wrapper
+      // 1-finger drag to move + 2-finger pinch to scale on the dedicated wrapper entity
       AFRAME.registerComponent('touch-transform', {
         schema: {
           dragSpeed: { type: 'number', default: 0.0022 },
-          minScale: { type: 'number', default: 0.08 },
-          maxScale: { type: 'number', default: 0.55 },
+          minScale: { type: 'number', default: 0.4 },
+          maxScale: { type: 'number', default: 2.5 },
           maxOffsetXY: { type: 'number', default: 1.2 },
           resetOnLost: { type: 'boolean', default: false }
         },
@@ -391,9 +391,9 @@
           this.isPinching = false;
           this.prevTouch = { x: 0, y: 0 };
           this.initialPinchDist = 0;
-          this.initialScale = this.el.object3D.scale.x || 0.2;
+          this.initialScale = this.el.object3D.scale.x || 1;
 
-          // Store starting base transforms so reset works cleanly
+          // Store starting base transforms on #touch-rig so reset works cleanly
           this.basePos = this.el.object3D.position.clone();
           this.baseScale = this.el.object3D.scale.clone();
 
@@ -765,8 +765,10 @@
         if (roomEntity && roomEntity.components['room-controller']) {
           roomEntity.components['room-controller'].resetRoom();
         }
-        if (roomEntity && roomEntity.components['touch-transform']) {
-          roomEntity.components['touch-transform'].resetTransform();
+
+        const touchRig = document.querySelector('#touch-rig');
+        if (touchRig && touchRig.components['touch-transform']) {
+          touchRig.components['touch-transform'].resetTransform();
         }
       }
 
@@ -899,15 +901,18 @@
       </a-camera>
 
       <a-entity mindar-image-target="targetIndex: 0">
-        <a-gltf-model 
-          id="room-model"
-          src="./room-1-livingroom.glb" 
-          position="0 0 0" 
-          scale="0.2 0.2 0.2" 
-          rotation="90 0 0"
-          room-controller
-          touch-transform="dragSpeed: 0.0022; minScale: 0.08; maxScale: 0.55; maxOffsetXY: 1.2; resetOnLost: false">
-        </a-gltf-model>
+        <a-entity 
+          id="touch-rig"
+          touch-transform="dragSpeed: 0.0022; minScale: 0.4; maxScale: 2.5; maxOffsetXY: 1.2; resetOnLost: false">
+          <a-gltf-model 
+            id="room-model"
+            src="./room-1-livingroom.glb" 
+            position="0 0 0" 
+            scale="0.2 0.2 0.2" 
+            rotation="90 0 0"
+            room-controller>
+          </a-gltf-model>
+        </a-entity>
       </a-entity>
     </a-scene>
   </body>
